@@ -10,6 +10,10 @@
 
 Use your own Aban subscription with Codex Desktop or CLI. This unofficial Windows app adds **Aban AI** alongside your existing provider. No separate Python installation or administrator privileges needed.
 
+## v1.2.0
+
+Codex tool groups and reasoning effort now reach Aban. **Test tools only** checks a synthetic tool call and result without running model code. Leave the key blank to use the saved key. Close Codex before upgrading and use **Test and install**. The previous binary is backed up as `.exe.bak`.
+
 ## v1.1.0
 
 Close Codex and run **Test and install** again with your key and model to upgrade. Setup tests the model directly. Desktop starts the windowless bridge on the first Aban request and stops it when the default provider changes. Wait for active replies before switching. An explicit CLI selection via `codex -p aban` uses its own profile. Idle timeout is 10 minutes. No startup task or permanent service.

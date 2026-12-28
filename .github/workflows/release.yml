@@ -45,4 +45,4 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
-        run: gh release create "$TAG" AbanCodex.exe AbanCodex-Windows.zip SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --verify-tag --title "Codex Provider Bridge $TAG" --notes "Windows x64. Windowless on-demand bridge with automatic shutdown after switching away from Aban. Close Codex and run Test and install again to upgrade. Download AbanCodex.exe or the ZIP with English and Persian instructions. Unsigned community build. Use your own Aban API key."
+        run: gh release create "$TAG" AbanCodex.exe AbanCodex-Windows.zip SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --verify-tag --title "Codex Provider Bridge $TAG" --notes "Windows x64. Supports namespaced Codex tools and reasoning effort. Test tools with the saved key before upgrading. Close Codex and run Test and install again to upgrade. Download AbanCodex.exe or the ZIP with English and Persian instructions. Unsigned community build. Use your own Aban API key."

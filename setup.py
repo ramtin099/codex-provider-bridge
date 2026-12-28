@@ -4,6 +4,7 @@ if __name__ == '__main__' and sys.argv[1:] in (['auth'], ['serve'], ['auth-profi
     sys.exit()
 
 from chat import chat
+from toolcheck import test_tools
 import threading, queue
 import ctypes, json, os, secrets, socket, subprocess, tempfile, time, tomllib
 import urllib.request, urllib.error
@@ -98,6 +99,7 @@ timeout_ms = 30000
             write(vault,win32crypt.CryptProtectData(data,None,None,None,None,1))
             if owned:
                 time.sleep(3)
+            if previous_exe: write(backup.with_suffix('.exe.bak'),previous_exe)
             write(exe,Path(sys.executable).read_bytes())
             replaced = True
             if read(cfg)!=before or read(profile)!=old:
@@ -140,7 +142,7 @@ def main():
     ctypes.windll.kernel32.FreeConsole()
     ctypes.windll.user32.SetProcessDPIAware()
     w=tk.Tk()
-    w.title('Aban for Codex  •  v1.1.0')
+    w.title('Aban for Codex  •  v1.2.0')
     w.resizable(False,False)
     f=ttk.Frame(w,padding=26)
     f.pack()
@@ -148,12 +150,15 @@ def main():
         ttk.Label(f,text=t,font=font,wraplength=460).pack(anchor='w',pady=4)
     label('Aban for Codex',('Segoe UI Semibold',19))
     label('Keep your current provider. Add Aban for new chats.')
-    label('Aban API key')
+    label('Aban API key (leave empty to reuse your saved key)' if vault.is_file() else 'Aban API key')
     field=ttk.Entry(f,width=52,show='*',font=('Segoe UI',11))
     field.pack(fill='x')
     label('Model ID')
     model=ttk.Entry(f,font=('Segoe UI',11))
-    model.insert(0,'gpt-6.3-astra')
+    current = 'gpt-6.3-astra'
+    if read(profile).startswith(marker.encode()):
+        current = tomllib.loads(profile.read_text(encoding='utf-8-sig')).get('model',current)
+    model.insert(0,current)
     model.pack(fill='x')
     label('Test sends one short prompt to Aban. Your key is protected by Windows DPAPI. When using Aban, prompts and code go to api.aban.ai.')
     status=tk.StringVar(value=str(home))
@@ -167,23 +172,29 @@ def main():
         if ok: field.delete(0,'end')
         for widget in controls: widget.configure(state='normal')
         w.protocol('WM_DELETE_WINDOW',w.destroy)
-    def run(remove=False):
+    def run(remove=False,check=False):
         if remove and not messagebox.askyesno('Remove Aban','Remove the managed profile and stored key?'): return
         status.set('Working… Please wait.')
         for widget in controls: widget.configure(state='disabled')
         w.protocol('WM_DELETE_WINDOW',lambda:None)
-        threading.Thread(target=worker,args=(field.get().strip(),model.get().strip(),remove)).start()
+        threading.Thread(target=worker,args=(field.get().strip(),model.get().strip(),remove,check)).start()
         w.after(150,finish)
-    def worker(key,model_id,remove):
+    def worker(key,model_id,remove,check):
         def error(message): results.put((False,message))
         try:
-            results.put((True,setup(key,model_id,remove)))
+            if not key and not remove and vault.is_file() and read(profile).startswith(marker.encode()):
+                key=json.loads(win32crypt.CryptUnprotectData(vault.read_bytes(),None,None,None,1)[1])[0]
+            if check and not key.startswith('sk-aban-'):
+                raise ValueError('Enter your Aban key.')
+            result = test_tools(key,model_id) if check else setup(key,model_id,remove)
+            results.put((True,result))
         except urllib.error.HTTPError as e:
             error('HTTP '+str(e.code)+'  •  Check your key, model and subscription.')
         except (ValueError,OSError,subprocess.TimeoutExpired) as e:
             error(str(e)[:200])
         except Exception as e:
             error(type(e).__name__+'  •  Check Windows account and file access.')
+    ttk.Button(f,text='Test tools only (2 prompts, no installation)',command=lambda:run(check=True)).pack(fill='x')
     ttk.Button(f,text='Test and install  /  Update key',command=run).pack(fill='x',ipady=6,pady=8)
     ttk.Button(f,text='Remove Aban',command=lambda:run(True)).pack(anchor='w')
     ttk.Label(f,textvariable=status,foreground='#076960',wraplength=460,font=('Segoe UI',10)).pack(anchor='w',pady=10)

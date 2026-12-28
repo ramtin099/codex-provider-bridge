@@ -5,7 +5,7 @@ import win32crypt
 
 import os, tomllib
 import win32api, win32file
-from chat import chat
+from chat import chat, tool_map, response_call
 
 def selected(path):
     try:
@@ -70,6 +70,12 @@ class Handler(BaseHTTPRequestHandler):
             body=json.loads(self.rfile.read(int(self.headers['Content-Length'])))
             result=chat(body,key)
             msg=result['choices'][0]['message']
+            mapping = tool_map(body)
+            calls = []
+            for call in msg.get('tool_calls') or []:
+                item = response_call(call, mapping)
+                item['id'] = ('ctc_' if item['type']=='custom_tool_call' else 'fc_') + secrets.token_hex(12)
+                calls.append(item)
         except urllib.error.HTTPError as e:
             self.send_response(e.code)
             self.send_header('Content-Type','application/json')
@@ -92,17 +98,13 @@ class Handler(BaseHTTPRequestHandler):
         if msg.get('content'):
             part=dict(type='output_text',text=msg['content'],annotations=[])
             response['output'].append(dict(type='message',id='msg_'+secrets.token_hex(12),role='assistant',content=[part],status='completed'))
-        for call in msg.get('tool_calls') or []:
-            if call['function']['name']=='apply_patch' and any(t['type']=='custom' and t['name']=='apply_patch' for t in body.get('tools',[])):
-                response['output'].append(dict(type='custom_tool_call',id='ctc_'+secrets.token_hex(12),call_id=call['id'],name='apply_patch',input=json.loads(call['function']['arguments'])['input'],status='completed'))
-                continue
-            response['output'].append(dict(type='function_call',id='fc_'+secrets.token_hex(12),call_id=call['id'],status='completed',**call['function']))
+        response['output'].extend(calls)
         for i,item in enumerate(response['output']):
             start=dict(item,status='in_progress')
             if item['type']=='message':
                 start['content']=[]
             else:
-                start['arguments']=''
+                start['input' if item['type']=='custom_tool_call' else 'arguments']=''
             emit('response.output_item.added',output_index=i,item=start)
             if item['type']=='message':
                 emit('response.output_text.delta',item_id=item['id'],output_index=i,content_index=0,delta=msg['content'])
