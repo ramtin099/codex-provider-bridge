@@ -1,0 +1,44 @@
+# Codex Provider Bridge
+
+[راهنمای فارسی](README.fa.md) · [Download for Windows x64](https://github.com/ramtin099/codex-provider-bridge/releases/latest/download/AbanCodex.exe) · [ZIP with guides](https://github.com/ramtin099/codex-provider-bridge/releases/latest/download/AbanCodex-Windows.zip) · [Checksums](https://github.com/ramtin099/codex-provider-bridge/releases/latest/download/SHA256SUMS.txt)
+
+Use your own Aban subscription with Codex Desktop or CLI. This unofficial Windows app adds **Aban AI** alongside your existing provider. No separate Python installation or administrator privileges needed.
+
+## Get started
+
+1. Run Codex once. Save your work and close Codex. You need a user config at `%USERPROFILE%\.codex\config.toml` or in `CODEX_HOME`.
+2. Run [AbanCodex.exe](https://github.com/ramtin099/codex-provider-bridge/releases/latest/download/AbanCodex.exe). Enter your own Aban key and a model ID allowed by your plan. Select **Test and install**. One short prompt uses your quota.
+3. After **ABAN_OK**, reopen Codex. In builds with **Settings → Model Providers**, choose **Aban AI → Switch provider**. Restart if prompted and start a new chat. Choose **OpenAI** to switch back. Desktop and CLI may share the default provider.
+4. For CLI versions supporting separate profile files, run `codex -p aban`. The entered model is used for testing and CLI. In Desktop, select a supported model separately.
+
+### Optional PowerShell shortcut
+
+Review [install.ps1](install.ps1) first. This command runs the current script from this repository. It downloads the latest unsigned executable, compares SHA-256 against the same release and opens setup. This checks file integrity but cannot establish publisher identity.
+
+```powershell
+irm https://raw.githubusercontent.com/ramtin099/codex-provider-bridge/main/install.ps1 | iex
+```
+
+## Privacy and compatibility
+
+The bridge starts on demand on Windows loopback and translates Responses requests to Aban Chat Completions. Prompts, relevant code, images and tool results may go to **api.aban.ai**. Use only with authorized projects. Each user needs a key with Chat Completions access. Never share keys, credentials or backups in issues.
+
+Windows DPAPI protects the key under your user account. Other software running as you may access it. The bridge buffers responses. Tool support is partial, including patching and MCP. A successful test checks text generation only. Desktop menus vary by version.
+
+## Maintenance
+
+- Run setup again to replace the key. To uninstall, switch to OpenAI, close Codex and choose **Remove Aban**. Backups remain next to the original config.
+- The installer adds a provider block, `aban.config.toml` and `aban-local-v1\` under the Codex home. It refuses to overwrite an unrelated Aban profile.
+- For HTTP 401/403 check the key and model access. For 429 check quota. For an existing profile conflict review your old setup before migrating.
+
+## Build and test
+
+Windows x64, Python 3.12 with Tk. From a fresh virtual environment:
+
+```powershell
+python -m pip install -r requirements-build.txt
+python -m unittest -v
+python -m PyInstaller --onefile --console --name AbanCodex setup.py
+```
+
+The executable is in `dist`. Console mode is required for Codex authentication. Push a version tag such as `v1.0.1` to build and publish via GitHub Actions.
