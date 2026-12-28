@@ -1,0 +1,47 @@
+name: Windows build
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements-build.txt
+      - run: python -m unittest -v
+      - run: python -m PyInstaller --onefile --console --name AbanCodex setup.py
+      - name: Package
+        run: |
+          Copy-Item README.md,README.fa.md dist/
+          Compress-Archive dist/AbanCodex.exe,dist/README*.md dist/AbanCodex-Windows.zip
+          Get-FileHash dist/AbanCodex.exe,dist/AbanCodex-Windows.zip | ForEach-Object { "$($_.Hash)  $(Split-Path $_.Path -Leaf)" } | Set-Content dist/SHA256SUMS.txt -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Windows
+          path: |
+            dist/*.exe
+            dist/*.zip
+            dist/SHA256SUMS.txt
+  publish:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push'
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Windows
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: gh release create "$TAG" AbanCodex.exe AbanCodex-Windows.zip SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --verify-tag --title "Codex Provider Bridge $TAG" --notes "Windows x64. Download AbanCodex.exe or the ZIP with English and Persian instructions. Unsigned community build. Use your own Aban API key."
