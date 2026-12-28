@@ -1,6 +1,10 @@
 # ⁧اتصال آبان به Codex⁩
 
-[⁧دانلود مستقیم برای ویندوز ۶۴ بیتی⁩](https://github.com/ramtin099/codex-provider-bridge/releases/latest/download/AbanCodex.exe) · [⁧فایل فشرده همراه راهنما⁩](https://github.com/ramtin099/codex-provider-bridge/releases/latest/download/AbanCodex-Windows.zip) · [English](README.md)
+## [⬇ ⁧دانلود مستقیم برنامه برای ویندوز ۶۴ بیتی⁩](https://github.com/ramtin099/codex-provider-bridge/releases/latest/download/AbanCodex.exe)
+
+⁧فایل `AbanCodex.exe` را باز کنید، کلید شخصی آبان را وارد کنید و روی `Test and install` بزنید. نیازی به حساب GitHub، نصب Python یا اجرای دستور نیست.⁩
+
+[⁧فایل فشرده همراه راهنما⁩](https://github.com/ramtin099/codex-provider-bridge/releases/latest/download/AbanCodex-Windows.zip) · [English](README.md)
 
 ⁧این برنامهٔ غیررسمی آبان را کنار ارائه‌دهندهٔ فعلی اضافه می‌کند. نصب Python و دسترسی مدیر لازم نیست. هر نفر باید کلید شخصی خودش را داشته باشد.⁩
 
@@ -19,14 +23,6 @@ Settings → Model Providers → Aban AI → Switch provider
 codex -p aban
 ```
 
-## ⁧روش جایگزین با PowerShell⁩
-
-⁧ابتدا [اسکریپت نصب](install.ps1) را بررسی کنید. دستور زیر آن را از شاخهٔ اصلی اجرا می‌کند، فایل اجرایی را با هش همان نسخه مقایسه می‌کند و پنجرهٔ نصب را باز می‌کند. فایل امضای دیجیتال ندارد.⁩
-
-```powershell
-irm https://raw.githubusercontent.com/ramtin099/codex-provider-bridge/main/install.ps1 | iex
-```
-
 ## ⁧حریم خصوصی و نگهداری⁩
 
 - ⁧مبدل محلی درخواست‌ها را به مسیر مجاز `chat/completions` آبان می‌فرستد. پیام، کد، تصویر و نتیجهٔ ابزارها ممکن است به آبان ارسال شوند. برای پروژه‌های محرمانه مجوز لازم را بررسی کنید.⁩
@@ -34,3 +30,11 @@ irm https://raw.githubusercontent.com/ramtin099/codex-provider-bridge/main/insta
 - ⁧برای تغییر کلید دوباره نصب‌کننده را اجرا کنید. برای حذف ابتدا به OpenAI برگردید، برنامه را ببندید و `Remove Aban` را بزنید. نسخهٔ پشتیبان در پوشهٔ تنظیمات می‌ماند.⁩
 - ⁧پروفایل قبلی آبان بازنویسی نمی‌شود. در صورت تداخل، تنظیمات قبلی را بررسی کنید. خطای `401` یا `403` می‌تواند مربوط به کلید یا دسترسی مدل باشد. برای `429` سهمیه را بررسی کنید.⁩
 - ⁧تست فقط دریافت پاسخ متنی را تأیید می‌کند. نمایش تدریجی واقعی و سازگاری کامل ابزارها، ویرایش فایل و MCP تضمین نشده است.⁩
+
+## ⁧روش جایگزین با PowerShell⁩
+
+⁧ابتدا [اسکریپت نصب](install.ps1) را بررسی کنید. دستور زیر آن را از شاخهٔ اصلی اجرا می‌کند، فایل اجرایی را با هش همان نسخه مقایسه می‌کند و پنجرهٔ نصب را باز می‌کند. فایل امضای دیجیتال ندارد.⁩
+
+```powershell
+irm https://raw.githubusercontent.com/ramtin099/codex-provider-bridge/main/install.ps1 | iex
+```

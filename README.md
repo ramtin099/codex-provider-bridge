@@ -1,6 +1,12 @@
 # Codex Provider Bridge
 
-[راهنمای فارسی](README.fa.md) · [Download for Windows x64](https://github.com/ramtin099/codex-provider-bridge/releases/latest/download/AbanCodex.exe) · [ZIP with guides](https://github.com/ramtin099/codex-provider-bridge/releases/latest/download/AbanCodex-Windows.zip) · [Checksums](https://github.com/ramtin099/codex-provider-bridge/releases/latest/download/SHA256SUMS.txt)
+## [⬇ ⁧دانلود مستقیم برنامه برای ویندوز ۶۴ بیتی⁩](https://github.com/ramtin099/codex-provider-bridge/releases/latest/download/AbanCodex.exe)
+
+⁧فایل `AbanCodex.exe` را باز کنید، کلید شخصی آبان را وارد کنید و روی `Test and install` بزنید. نیازی به حساب GitHub، نصب Python یا اجرای دستور نیست.⁩
+
+**[Download the Windows x64 installer (.exe)](https://github.com/ramtin099/codex-provider-bridge/releases/latest/download/AbanCodex.exe)**
+
+[راهنمای فارسی](README.fa.md) · [ZIP with guides](https://github.com/ramtin099/codex-provider-bridge/releases/latest/download/AbanCodex-Windows.zip) · [Checksums](https://github.com/ramtin099/codex-provider-bridge/releases/latest/download/SHA256SUMS.txt)
 
 Use your own Aban subscription with Codex Desktop or CLI. This unofficial Windows app adds **Aban AI** alongside your existing provider. No separate Python installation or administrator privileges needed.
 
@@ -10,14 +16,6 @@ Use your own Aban subscription with Codex Desktop or CLI. This unofficial Window
 2. Run [AbanCodex.exe](https://github.com/ramtin099/codex-provider-bridge/releases/latest/download/AbanCodex.exe). Enter your own Aban key and a model ID allowed by your plan. Select **Test and install**. One short prompt uses your quota.
 3. After **ABAN_OK**, reopen Codex. In builds with **Settings → Model Providers**, choose **Aban AI → Switch provider**. Restart if prompted and start a new chat. Choose **OpenAI** to switch back. Desktop and CLI may share the default provider.
 4. For CLI versions supporting separate profile files, run `codex -p aban`. The entered model is used for testing and CLI. In Desktop, select a supported model separately.
-
-### Optional PowerShell shortcut
-
-Review [install.ps1](install.ps1) first. This command runs the current script from this repository. It downloads the latest unsigned executable, compares SHA-256 against the same release and opens setup. This checks file integrity but cannot establish publisher identity.
-
-```powershell
-irm https://raw.githubusercontent.com/ramtin099/codex-provider-bridge/main/install.ps1 | iex
-```
 
 ## Privacy and compatibility
 
@@ -42,3 +40,11 @@ python -m PyInstaller --onefile --console --name AbanCodex setup.py
 ```
 
 The executable is in `dist`. Console mode is required for Codex authentication. Push a version tag such as `v1.0.1` to build and publish via GitHub Actions.
+
+## Optional PowerShell shortcut
+
+Review [install.ps1](install.ps1) first. This command runs the current script from this repository. It downloads the latest unsigned executable, compares SHA-256 against the same release and opens setup. This checks file integrity but cannot establish publisher identity.
+
+```powershell
+irm https://raw.githubusercontent.com/ramtin099/codex-provider-bridge/main/install.ps1 | iex
+```
