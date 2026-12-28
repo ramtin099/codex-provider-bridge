@@ -10,6 +10,10 @@
 
 Use your own Aban subscription with Codex Desktop or CLI. This unofficial Windows app adds **Aban AI** alongside your existing provider. No separate Python installation or administrator privileges needed.
 
+## v1.1.0
+
+Close Codex and run **Test and install** again with your key and model to upgrade. Setup tests the model directly. Desktop starts the windowless bridge on the first Aban request and stops it when the default provider changes. Wait for active replies before switching. An explicit CLI selection via `codex -p aban` uses its own profile. Idle timeout is 10 minutes. No startup task or permanent service.
+
 ## Get started
 
 1. Run Codex once. Save your work and close Codex. You need a user config at `%USERPROFILE%\.codex\config.toml` or in `CODEX_HOME`.
@@ -36,7 +40,7 @@ Windows x64, Python 3.12 with Tk. From a fresh virtual environment:
 ```powershell
 python -m pip install -r requirements-build.txt
 python -m unittest -v
-python -m PyInstaller --onefile --console --name AbanCodex setup.py
+python -m PyInstaller --onefile --windowed --name AbanCodex setup.py
 ```
 
 The executable is in `dist`. Console mode is required for Codex authentication. Push a version tag such as `v1.0.1` to build and publish via GitHub Actions.

@@ -2,8 +2,6 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-from io import BytesIO
-import subprocess
 import setup
 
 
@@ -34,11 +32,13 @@ class InstallationTests(unittest.TestCase):
 
     def test_roundtrip(self):
         key = "sk-aban-" + "test-only"
-        with patch.object(setup.secrets, "token_hex", return_value="token"), \
-             patch.object(subprocess, "run", return_value=subprocess.CompletedProcess([], 0, stdout=b"token")), \
-             patch.object(setup.urllib.request, "build_opener") as client:
-            client.return_value.open.return_value = BytesIO(b"ABAN_OK response.completed")
+        with patch.object(setup, "chat", return_value={"choices":[{"message":{"content":"ABAN_OK"}}]}):
             setup.setup(key, "example")
+            setup.exe.write_bytes(b"old")
+            with patch.object(setup.time, "sleep"):
+                setup.setup(key, "example")
+            self.assertEqual(setup.exe.read_bytes(), Path(setup.sys.executable).read_bytes())
+            self.assertIn(b'auth-profile', setup.profile.read_bytes())
         self.assertNotIn(key.encode(), setup.cfg.read_bytes()+setup.profile.read_bytes())
         self.assertTrue(setup.cfg.read_bytes().startswith(self.original))
         setup.setup("", "", remove=True)

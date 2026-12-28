@@ -1,10 +1,11 @@
 import sys
-if __name__ == '__main__' and sys.argv[1:] in (['auth'], ['serve']):
+if __name__ == '__main__' and sys.argv[1:] in (['auth'], ['serve'], ['auth-profile'], ['serve-profile']):
     import bridge
     sys.exit()
 
+from chat import chat
 import threading, queue
-import ctypes, json, os, secrets, shutil, socket, subprocess, tempfile, time, tomllib
+import ctypes, json, os, secrets, socket, subprocess, tempfile, time, tomllib
 import urllib.request, urllib.error
 from pathlib import Path
 import win32crypt
@@ -36,7 +37,7 @@ def setup(key,model,remove=False):
     text = before.decode('utf-8-sig')
     parsed = tomllib.loads(text)
     old = read(profile)
-    owned = old.startswith(marker.encode()) and vault.is_file() and exe.is_file()
+    owned = old.startswith(marker.encode()) and vault.is_file()
     if not owned and (profile.exists() or folder.exists() or 'aban' in parsed.get('model_providers',{})):
         raise ValueError('Existing Aban configuration found. No changes made.')
     if owned:
@@ -77,7 +78,7 @@ timeout_ms = 30000
         if not model or not model.isascii() or not all(c.isalnum() or c in '-._/:' for c in model):
             raise ValueError('Invalid model ID.')
         new = before if owned else before+block.encode()
-        target = (marker+'\nmodel = '+json.dumps(model)+'\nmodel_provider = "aban"\n'+block).encode()
+        target = (marker+'\nmodel = '+json.dumps(model)+'\nmodel_provider = "aban"\n' + block.replace('args = ["auth"]','args = ["auth-profile"]')).encode()
         tomllib.loads(new.decode('utf-8-sig'))
         tomllib.loads(target.decode())
     backup=home/('config.toml.aban-'+str(time.time_ns())+'.bak')
@@ -85,24 +86,20 @@ timeout_ms = 30000
     if not remove:
         if not owned:
             folder.mkdir()
+        previous_exe = read(exe) if owned else None
+        replaced = False
         try:
-            if not owned:
-                shutil.copyfile(sys.executable,exe)
+            # Check the subscription without starting a listener during installation.
+            result = chat(dict(model=model, input='Reply only ABAN_OK'), key)
+            if 'ABAN_OK' not in (result['choices'][0]['message'].get('content') or ''):
+                raise ValueError('Model did not return ABAN_OK.')
             token=secrets.token_hex(32)
             data=json.dumps([key,token,port]).encode()
             write(vault,win32crypt.CryptProtectData(data,None,None,None,None,1))
             if owned:
                 time.sleep(3)
-            proc=subprocess.run([exe,'auth'],capture_output=True,timeout=35,creationflags=subprocess.CREATE_NO_WINDOW)
-            if proc.stdout.strip()!=token.encode():
-                raise ValueError('Local bridge did not start. Check the port or antivirus.')
-            body=json.dumps(dict(model=model,input='Reply only ABAN_OK',stream=True)).encode()
-            req=urllib.request.Request(f'http://127.0.0.1:{port}/v1/responses',body,
-                {'Authorization':'Bearer '+token,'Content-Type':'application/json'})
-            with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req,timeout=65) as r:
-                reply=r.read()
-            if b'response.completed' not in reply or b'ABAN_OK' not in reply:
-                raise ValueError('Model did not return ABAN_OK.')
+            write(exe,Path(sys.executable).read_bytes())
+            replaced = True
             if read(cfg)!=before or read(profile)!=old:
                 raise ValueError('Settings changed during setup. Retry.')
             write(backup,before)
@@ -112,7 +109,11 @@ timeout_ms = 30000
             if read(profile)==target:
                 if old: write(profile,old)
                 else: profile.unlink()
-            if owned: write(vault,previous)
+            if owned:
+                if replaced:
+                    if previous_exe: write(exe,previous_exe)
+                    else: exe.unlink(missing_ok=True)
+                write(vault,previous)
             else:
                 vault.unlink(missing_ok=True)
                 clean()
@@ -139,7 +140,7 @@ def main():
     ctypes.windll.kernel32.FreeConsole()
     ctypes.windll.user32.SetProcessDPIAware()
     w=tk.Tk()
-    w.title('Aban for Codex  •  Windows')
+    w.title('Aban for Codex  •  v1.1.0')
     w.resizable(False,False)
     f=ttk.Frame(w,padding=26)
     f.pack()

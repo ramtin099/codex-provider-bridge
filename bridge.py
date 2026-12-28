@@ -3,91 +3,49 @@ from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import win32crypt
 
-import os
+import os, tomllib
+import win32api, win32file
+from chat import chat
+
+def selected(path):
+    try:
+        return tomllib.loads(path.read_text(encoding="utf-8-sig")).get("model_provider") == "aban"
+    except (OSError, ValueError):
+        return False
+
+
 root = Path(sys.executable).parent
+profile = sys.argv[1].endswith("-profile")
+config = root.parent / ("aban.config.toml" if profile else "config.toml")
+if not selected(config):
+    sys.exit(1)
 vault = root / 'credentials.bin'
 key, token, port = json.loads(win32crypt.CryptUnprotectData(vault.read_bytes(), None, None, None, 1)[1])
 url = f'http://127.0.0.1:{port}'
-if sys.argv[1] == 'auth':
+if sys.argv[1] in ('auth','auth-profile'):
     local = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     for attempt in range(100):
         try:
             with local.open(url+'/health', timeout=1) as r:
                 if r.read() != hashlib.sha256(token.encode()).hexdigest().encode():
                     sys.exit('Local port in use')
-            print(token)
+            # Windowed Python has no sys.stdout. Codex supplies a redirected pipe.
+            win32file.WriteFile(win32api.GetStdHandle(-11), token.encode()+b"\n")
             sys.exit()
         except urllib.error.URLError:
             if attempt == 0:
-                subprocess.Popen([sys.executable, 'serve'], cwd=root, env=dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT='1'),
+                subprocess.Popen([sys.executable, 'serve-profile' if profile else 'serve'], cwd=root, env=dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT='1'),
                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                    creationflags=subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP)
+                    creationflags=subprocess.CREATE_NO_WINDOW)
             time.sleep(.15)
     sys.exit('Aban bridge unavailable')
-
-class NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self,*args):
-        return None
-
-def chat(body):
-    messages = []
-    extra_tools = []
-    if body.get('instructions'):
-        messages.append(dict(role='system', content=body['instructions']))
-    items = body['input']
-    if isinstance(items, str):
-        items = [dict(role='user', content=items)]
-    for item in items:
-        kind = item.get('type','message')
-        if kind == 'message':
-            role = item['role']
-            content = item['content']
-            if isinstance(content,list):
-                parts = []
-                for p in content:
-                    if 'text' in p:
-                        parts.append(dict(type='text', text=p['text']))
-                    elif p['type']=='input_image':
-                        parts.append(dict(type='image_url', image_url=dict(url=p['image_url'])))
-                    else:
-                        raise ValueError('Unsupported content '+p['type'])
-                content = ''.join(p['text'] for p in parts) if all('text' in p for p in parts) else parts
-            messages.append(dict(role='system' if role=='developer' else role,content=content))
-        elif kind=='custom_tool_call':
-            fn=dict(name=item['name'],arguments=json.dumps(dict(input=item['input'])))
-            messages.append(dict(role='assistant',content=None,tool_calls=[dict(type='function',id=item['call_id'],function=fn)]))
-        elif kind=='function_call':
-            call = dict(type='function',id=item['call_id'],function=dict(name=item['name'],arguments=item['arguments']))
-            if not messages or 'tool_calls' not in messages[-1]:
-                messages.append(dict(role='assistant',content=None,tool_calls=[]))
-            messages[-1]['tool_calls'].append(call)
-        elif kind in ('function_call_output','custom_tool_call_output'):
-            output = item['output']
-            messages.append(dict(role='tool',tool_call_id=item['call_id'],content=output if isinstance(output,str) else json.dumps(output)))
-        elif kind=='additional_tools':
-            extra_tools.extend(item.get('tools', []))
-        elif kind not in ('reasoning','item_reference'):
-            raise ValueError('Unsupported input '+kind)
-    payload = dict(model=body['model'],messages=messages)
-    tools = []
-    for t in body.get('tools',[]) + extra_tools:
-        if t['type']=='custom' and t['name']=='apply_patch':
-            tools.append(dict(type='function',function=dict(name='apply_patch',description=t.get('description','Apply patch'),parameters=dict(type='object',properties=dict(input=dict(type='string')),required=['input']))))
-        if t['type']=='function':
-            tools.append(dict(type='function',function={k:t[k] for k in ('name','description','parameters') if k in t}))
-    if tools:
-        payload['tools']=tools
-    fmt=body.get('text',{}).get('format',{})
-    if fmt.get('type')=='json_schema':
-        payload['response_format']=dict(type='json_schema',json_schema={k:v for k,v in fmt.items() if k!='type'})
-    req=urllib.request.Request('https://api.aban.ai/v1/chat/completions',json.dumps(payload).encode(),
-        {'Authorization':'Bearer '+key,'Content-Type':'application/json'})
-    with urllib.request.build_opener(NoRedirect()).open(req,timeout=240) as r:
-        return json.load(r)
 
 stamp = vault.stat().st_mtime_ns
 last = time.monotonic()
 class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
     def do_GET(self):
         if self.path.split('?')[0]=='/v1/models':
             self.send_response(200)
@@ -103,12 +61,14 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         global last
+        if not selected(config):
+            return self.send_error(403)
         if self.path!='/v1/responses' or not secrets.compare_digest(self.headers.get('Authorization',''),'Bearer '+token):
             return self.send_error(403)
         last=time.monotonic()
         try:
             body=json.loads(self.rfile.read(int(self.headers['Content-Length'])))
-            result=chat(body)
+            result=chat(body,key)
             msg=result['choices'][0]['message']
         except urllib.error.HTTPError as e:
             self.send_response(e.code)
@@ -152,7 +112,7 @@ class Handler(BaseHTTPRequestHandler):
         emit('response.completed',response=response)
 
 with ThreadingHTTPServer(('127.0.0.1',port),Handler) as server:
-    server.timeout=2
-    while vault.exists() and vault.stat().st_mtime_ns==stamp and time.monotonic()-last<3600:
+    server.timeout=0.5
+    while vault.exists() and vault.stat().st_mtime_ns==stamp and selected(config) and time.monotonic()-last<600:
         server.handle_request()
 
