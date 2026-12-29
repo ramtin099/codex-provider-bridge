@@ -42,6 +42,17 @@ if sys.argv[1] in ('auth','auth-profile'):
 
 stamp = vault.stat().st_mtime_ns
 last = time.monotonic()
+import logging
+from logging.handlers import RotatingFileHandler
+log = logging.getLogger('aban')
+log.setLevel(logging.INFO)
+try:
+    handler = RotatingFileHandler(root/'bridge.log',maxBytes=131072,backupCount=1,delay=True)
+    handler.setFormatter(logging.Formatter('%(asctime)s %(message)s'))
+    log.addHandler(handler)
+except OSError:
+    pass
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -68,7 +79,12 @@ class Handler(BaseHTTPRequestHandler):
         last=time.monotonic()
         try:
             body=json.loads(self.rfile.read(int(self.headers['Content-Length'])))
-            result=chat(body,key)
+            request_id = secrets.token_hex(4)
+            def trace(attempt,reason,count,size):
+                if reason not in ('stop','length','tool_calls','content_filter'):
+                    reason='other'
+                log.info('%s attempt=%d finish=%s calls=%d chars=%d',request_id,attempt,reason,count,size)
+            result=chat(body,key,trace)
             msg=result['choices'][0]['message']
             mapping = tool_map(body)
             calls = []
@@ -77,12 +93,14 @@ class Handler(BaseHTTPRequestHandler):
                 item['id'] = ('ctc_' if item['type']=='custom_tool_call' else 'fc_') + secrets.token_hex(12)
                 calls.append(item)
         except urllib.error.HTTPError as e:
+            log.info('HTTP %d',e.code)
             self.send_response(e.code)
             self.send_header('Content-Type','application/json')
             self.end_headers()
             self.wfile.write(json.dumps({'error':{'message':f'Aban HTTP {e.code}'}}).encode())
             return
         except Exception as e:
+            log.info('error=%s',type(e).__name__)
             return self.send_error(502,type(e).__name__)
         self.send_response(200)
         self.send_header('Content-Type','text/event-stream')
@@ -97,7 +115,7 @@ class Handler(BaseHTTPRequestHandler):
         emit('response.created',response=response)
         if msg.get('content'):
             part=dict(type='output_text',text=msg['content'],annotations=[])
-            response['output'].append(dict(type='message',id='msg_'+secrets.token_hex(12),role='assistant',content=[part],status='completed'))
+            response['output'].append(dict(type='message',id='msg_'+secrets.token_hex(12),role='assistant',phase='commentary' if calls else 'final_answer',content=[part],status='completed'))
         response['output'].extend(calls)
         for i,item in enumerate(response['output']):
             start=dict(item,status='in_progress')

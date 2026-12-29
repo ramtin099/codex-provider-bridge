@@ -10,6 +10,10 @@
 
 Use your own Aban subscription with Codex Desktop or CLI. This unofficial Windows app adds **Aban AI** alongside your existing provider. No separate Python installation or administrator privileges needed.
 
+## v1.3.0
+
+Keeps progress text with tool calls. Short English or Persian promises without a call may trigger one extra API request using quota. This heuristic cannot guarantee completion. Rotating aban-local-v1/bridge.log records timestamps, random IDs, finish reasons, counts and error types only.
+
 ## v1.2.0
 
 Codex tool groups and reasoning effort now reach Aban. **Test tools only** checks a synthetic tool call and result without running model code. Leave the key blank to use the saved key. Close Codex before upgrading and use **Test and install**. The previous binary is backed up as `.exe.bak`.

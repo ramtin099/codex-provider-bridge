@@ -132,6 +132,8 @@ def clean():
     for _ in range(24):
         try:
             exe.unlink(missing_ok=True)
+            for name in ('bridge.log','bridge.log.1'):
+                (folder/name).unlink(missing_ok=True)
             folder.rmdir()
             return
         except OSError:
@@ -142,7 +144,7 @@ def main():
     ctypes.windll.kernel32.FreeConsole()
     ctypes.windll.user32.SetProcessDPIAware()
     w=tk.Tk()
-    w.title('Aban for Codex  •  v1.2.0')
+    w.title('Aban for Codex  •  v1.3.0')
     w.resizable(False,False)
     f=ttk.Frame(w,padding=26)
     f.pack()

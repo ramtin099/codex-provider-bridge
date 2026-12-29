@@ -1,4 +1,4 @@
-import json, urllib.request
+import json, re, urllib.request
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self,*args):
@@ -66,9 +66,9 @@ def payload_for(body):
             alias = aliases.get((item.get('namespace'),item['name']),item['name'])
             args = json.dumps(dict(input=item['input'])) if kind=='custom_tool_call' else item['arguments']
             call = dict(type='function',id=item['call_id'],function=dict(name=alias,arguments=args))
-            if not messages or 'tool_calls' not in messages[-1]:
+            if not messages or messages[-1]['role'] != 'assistant':
                 messages.append(dict(role='assistant',content=None,tool_calls=[]))
-            messages[-1]['tool_calls'].append(call)
+            messages[-1].setdefault('tool_calls', []).append(call)
         elif kind in ('function_call_output','custom_tool_call_output'):
             output = item['output']
             messages.append(dict(role='tool',tool_call_id=item['call_id'],content=output if isinstance(output,str) else json.dumps(output)))
@@ -98,8 +98,42 @@ def payload_for(body):
     return payload
 
 
-def chat(body, key):
+PROGRESS = re.compile(
+    r"\bI(?:['’]ll| will| am going to)\s+(?:now |also |then |first )?(?:run|test|check|inspect|implement|fix|build|continue|start|update|edit|verify|create|add|write|complete|finish|save)\b"
+    r"|(?:الان|حالا|سپس|در ادامه|مرحله بعد|ادامه می|تکمیل می|اجرا می|بررسی می|تست می|پیاده.سازی می).{0,180}می[ ‌]?(?:کنم|دهم|دم|سازم|نویسم|گیرم)"
+    r"|ادامه می[ ‌]?(?:دهم|دم)", re.I | re.S)
+
+GUIDANCE = ("For actionable work, include the appropriate tool call in the same response as a progress update. "
+            "Text alone ends the turn. Respect the user's scope, approvals and stop requests. "
+            "Give a final answer when done, blocked, or waiting for user input.")
+
+
+def chat(body, key, trace=None):
     payload = payload_for(body)
+    active = bool(payload.get('tools')) and payload.get('tool_choice','auto') == 'auto' and 'response_format' not in payload
+    if active:
+        payload['messages'].insert(0,dict(role='system',content=GUIDANCE))
+    for attempt in range(2):
+        result = request_chat(payload,key)
+        choice = result['choices'][0]
+        msg = choice['message']
+        reason = choice.get('finish_reason')
+        calls = msg.get('tool_calls') or []
+        text = msg.get('content') or ''
+        if trace:
+            trace(attempt,reason,len(calls),len(text))
+        if reason in ('length','content_filter') or (reason=='tool_calls' and not calls) or not (calls or text):
+            raise ValueError('Incomplete Aban response: '+str(reason))
+        if (attempt or not active or calls or reason!='stop' or len(text)>900
+                or '?' in text or '؟' in text or not PROGRESS.search(text)):
+            return result
+        # Regenerate from the same history. Never replay a returned tool call.
+        payload['messages'][0]['content'] += (
+            " Your previous draft ended with a promise of future work. If authorized and still needed, "
+            "take that next step now using tools. Otherwise answer directly or explain the blocker.")
+
+
+def request_chat(payload,key):
     req=urllib.request.Request('https://api.aban.ai/v1/chat/completions',json.dumps(payload).encode(),
         {'Authorization':'Bearer '+key,'Content-Type':'application/json'})
     with urllib.request.build_opener(NoRedirect()).open(req,timeout=240) as r:
