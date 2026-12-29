@@ -26,15 +26,42 @@ def tool_map(body):
     return mapping
 
 
+class AbanResponseError(ValueError):
+    """A provider response the bridge cannot safely forward. Messages are safe to log."""
+
+
 def response_call(call, mapping):
-    fn = call['function']
-    namespace, name, tool = mapping[fn['name']]
+    if not isinstance(call, dict) or not isinstance(call.get('id'), str) or not call['id']:
+        raise AbanResponseError('missing tool call id')
+    fn = call.get('function')
+    if not isinstance(fn, dict) or not isinstance(fn.get('name'), str):
+        raise AbanResponseError('missing function name')
+    match = mapping.get(fn['name'])
+    if match is None:
+        # A dotted name unambiguously identifies a registered namespace and tool.
+        matches = [entry for entry in mapping.values()
+                   if entry[0] and fn['name'] == f'{entry[0]}.{entry[1]}']
+        if len(matches) != 1:
+            raise AbanResponseError('unregistered tool name')
+        match = matches[0]
+    namespace, name, tool = match
+    arguments = fn.get('arguments')
+    if not isinstance(arguments, str):
+        raise AbanResponseError('missing JSON tool arguments')
+    try:
+        params = json.loads(arguments)
+    except ValueError:
+        raise AbanResponseError('invalid JSON tool arguments') from None
+    if not isinstance(params, dict):
+        raise AbanResponseError('tool arguments must be a JSON object')
     fields = dict(name=name, call_id=call['id'], status='completed')
     if namespace:
         fields['namespace'] = namespace
     if tool['type'] == 'custom':
-        return dict(type='custom_tool_call', input=json.loads(fn['arguments'])['input'], **fields)
-    return dict(type='function_call', arguments=fn['arguments'], **fields)
+        if params.keys() != {'input'} or not isinstance(params['input'], str):
+            raise AbanResponseError('custom tool requires one string field named input')
+        return dict(type='custom_tool_call', input=params['input'], **fields)
+    return dict(type='function_call', arguments=arguments, **fields)
 
 
 def payload_for(body):
@@ -83,8 +110,9 @@ def payload_for(body):
         description = tool.get('description','')
         params = tool.get('parameters', dict(type='object',properties={}))
         if tool['type']=='custom':
-            params = dict(type='object', properties=dict(input=dict(type='string')), required=['input'])
-            description = 'Pass the raw tool input as the input string. ' + description
+            params = dict(type='object', properties=dict(input=dict(type='string')),
+                          required=['input'], additionalProperties=False)
+            description = 'Supply a JSON object with exactly one field, "input", containing the raw tool input as a string. ' + description
         tools.append(dict(type='function',function=dict(name=alias,description=description,parameters=params)))
     if tools:
         payload['tools']=tools
@@ -105,11 +133,15 @@ PROGRESS = re.compile(
 
 GUIDANCE = ("For actionable work, include the appropriate tool call in the same response as a progress update. "
             "Text alone ends the turn. Respect the user's scope, approvals and stop requests. "
+            "Use the advertised tool names and argument schemas exactly. "
+            "Use prior tool results and avoid checking or editing the same lines repeatedly. "
+            "After making the required edits, run the relevant verification and report its result. "
             "Give a final answer when done, blocked, or waiting for user input.")
 
 
-def chat(body, key, trace=None):
+def chat(body, key, trace=None, on_rejection=None):
     payload = payload_for(body)
+    mapping = tool_map(body)
     active = bool(payload.get('tools')) and payload.get('tool_choice','auto') == 'auto' and 'response_format' not in payload
     if active:
         payload['messages'].insert(0,dict(role='system',content=GUIDANCE))
@@ -122,8 +154,29 @@ def chat(body, key, trace=None):
         text = msg.get('content') or ''
         if trace:
             trace(attempt,reason,len(calls),len(text))
-        if reason in ('length','content_filter') or (reason=='tool_calls' and not calls) or not (calls or text):
-            raise ValueError('Incomplete Aban response: '+str(reason))
+        try:
+            if reason == 'content_filter':
+                raise AbanResponseError('response filtered')
+            if reason == 'length':
+                raise AbanResponseError('response reached the output limit')
+            if (reason == 'tool_calls' and not calls) or not (calls or text):
+                raise AbanResponseError('empty or incomplete reply')
+            ids = set()
+            for call in calls:
+                item = response_call(call, mapping)
+                if item['call_id'] in ids:
+                    raise AbanResponseError('duplicate tool call id')
+                ids.add(item['call_id'])
+        except AbanResponseError as error:
+            if on_rejection:
+                on_rejection(attempt, str(error))
+            if attempt or not active or reason == 'content_filter':
+                raise
+            payload['messages'][0]['content'] += (
+                f" The previous reply was unusable because of this adapter validation error: {error}. "
+                "Only generate the next small, necessary step. For tool calls, use the exact advertised "
+                "function name and a complete JSON object matching its schema.")
+            continue
         if (attempt or not active or calls or reason!='stop' or len(text)>900
                 or '?' in text or '؟' in text or not PROGRESS.search(text)):
             return result

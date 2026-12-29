@@ -5,7 +5,7 @@ import win32crypt
 
 import os, tomllib
 import win32api, win32file
-from chat import chat, tool_map, response_call
+from chat import AbanResponseError, chat, tool_map, response_call
 
 def selected(path):
     try:
@@ -84,7 +84,9 @@ class Handler(BaseHTTPRequestHandler):
                 if reason not in ('stop','length','tool_calls','content_filter'):
                     reason='other'
                 log.info('%s attempt=%d finish=%s calls=%d chars=%d',request_id,attempt,reason,count,size)
-            result=chat(body,key,trace)
+            def reject(attempt,reason):
+                log.info('%s attempt=%d rejected=%s',request_id,attempt,reason)
+            result=chat(body,key,trace,reject)
             msg=result['choices'][0]['message']
             mapping = tool_map(body)
             calls = []
@@ -92,6 +94,14 @@ class Handler(BaseHTTPRequestHandler):
                 item = response_call(call, mapping)
                 item['id'] = ('ctc_' if item['type']=='custom_tool_call' else 'fc_') + secrets.token_hex(12)
                 calls.append(item)
+        except AbanResponseError as e:
+            # A generated reply already had its chance to recover inside chat().
+            # A 5xx would prompt Codex to retry the same request again.
+            self.send_response(422)
+            self.send_header('Content-Type','application/json')
+            self.end_headers()
+            self.wfile.write(json.dumps({'error':{'message':f'Aban reply rejected: {e}'}}).encode())
+            return
         except urllib.error.HTTPError as e:
             log.info('HTTP %d',e.code)
             self.send_response(e.code)

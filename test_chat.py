@@ -1,5 +1,6 @@
 import unittest
-from chat import payload_for, response_call, tool_map
+from unittest.mock import patch
+from chat import AbanResponseError, chat, payload_for, response_call, tool_map
 
 
 class AdapterTests(unittest.TestCase):
@@ -20,13 +21,42 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual(messages[1]["tool_call_id"],"one")
 
     def test_reject_unknown_call(self):
-        with self.assertRaises(KeyError):
-            response_call(dict(function=dict(name="unknown")), {})
+        with self.assertRaisesRegex(AbanResponseError, 'unregistered tool'):
+            response_call(dict(id='x', function=dict(name="unknown")), {})
 
+    def test_validate_custom_arguments_and_dotted_name(self):
+        mapping = {'functions__exec': ('functions', 'exec', dict(type='custom'))}
+        call = dict(id='x', function=dict(name='functions.exec', arguments='{"input":"sample"}'))
+        self.assertEqual(response_call(call, mapping)['input'], 'sample')
+        for bad in ('{}', '{"input":1}', '{"input":"sample","other":1}', '[', '[]'):
+            with self.subTest(bad=bad), self.assertRaises(AbanResponseError):
+                response_call(dict(call, function=dict(call['function'], arguments=bad)), mapping)
+
+    def test_retry_rejected_call_once_without_replaying_partial_batch(self):
+        body = dict(model='sample', input='run', tools=[dict(type='custom', name='edit')])
+        broken = dict(id='bad', function=dict(name='edit', arguments='{}'))
+        valid = dict(id='good', function=dict(name='edit', arguments='{"input":"patch"}'))
+        rejected = dict(choices=[dict(finish_reason='tool_calls', message=dict(tool_calls=[valid, broken]))])
+        corrected = dict(choices=[dict(finish_reason='tool_calls', message=dict(tool_calls=[valid]))])
+        for answers in ([rejected, corrected], [rejected, rejected]):
+            with patch('chat.request_chat', side_effect=answers) as request:
+                if answers[-1] is corrected:
+                    self.assertEqual(chat(body, 'dummy'), corrected)
+                else:
+                    with self.assertRaisesRegex(AbanResponseError, 'string field named input'):
+                        chat(body, 'dummy')
+                self.assertEqual(request.call_count, 2)
+                self.assertEqual([msg['role'] for msg in request.call_args.args[0]['messages']], ['system', 'user'])
+
+    def test_retry_length_without_forwarding_truncated_call(self):
+        body = dict(model='sample', input='run', tools=[dict(type='function', name='test')])
+        length = dict(choices=[dict(finish_reason='length', message=dict(content=''))])
+        done = dict(choices=[dict(finish_reason='stop', message=dict(content='Done'))])
+        with patch('chat.request_chat', side_effect=[length, done]) as request:
+            self.assertEqual(chat(body, 'dummy'), done)
+            self.assertEqual(request.call_count, 2)
 
     def test_progress_retry(self):
-        from unittest.mock import patch
-        from chat import chat
         body = dict(model='sample',input='finish',tools=[dict(type='function',name='test')])
         progress = dict(choices=[dict(finish_reason='stop',message=dict(content='ادامه می‌دهم و تست می‌کنم.'))])
         done = dict(choices=[dict(finish_reason='stop',message=dict(content='Passed'))])
@@ -36,10 +66,9 @@ class AdapterTests(unittest.TestCase):
                 self.assertEqual(request.call_count,len(answers))
 
     def test_never_retry_tool_or_question(self):
-        from unittest.mock import patch
-        from chat import chat
         body = dict(model='sample',input='finish',tools=[dict(type='function',name='test')])
-        for message in [dict(content="I'll test",tool_calls=[dict(id='x')]),dict(content="I'll test. Proceed?")]:
+        call = dict(id='x', function=dict(name='test', arguments='{}'))
+        for message in [dict(content="I'll test",tool_calls=[call]),dict(content="I'll test. Proceed?")]:
             result = dict(choices=[dict(finish_reason='stop',message=message)])
             with patch('chat.request_chat',return_value=result) as request:
                 self.assertEqual(chat(body,'dummy'),result)

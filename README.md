@@ -10,6 +10,10 @@
 
 Use your own Aban subscription with Codex Desktop or CLI. This unofficial Windows app adds **Aban AI** alongside your existing provider. No separate Python installation or administrator privileges needed.
 
+## v1.3.1
+
+Validates Aban tool calls before sending them to Codex. The bridge can retry an invalid or truncated reply once when tool selection is automatic. This may use additional quota. If the second reply fails validation, Codex receives an actionable error. The bridge logs the validation reason without logging tool arguments or keys.
+
 ## v1.3.0
 
 Keeps progress text with tool calls. Short English or Persian promises without a call may trigger one extra API request using quota. This heuristic cannot guarantee completion. Rotating aban-local-v1/bridge.log records timestamps, random IDs, finish reasons, counts and error types only.
