@@ -1,4 +1,5 @@
 import unittest
+import json
 from unittest.mock import patch
 from chat import AbanResponseError, chat, payload_for, response_call, tool_map
 
@@ -17,7 +18,8 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual((item["namespace"],item["name"],item["input"]),("functions","exec","text(4)"))
         body["input"].extend([item,dict(type="custom_tool_call_output",call_id="one",output="4")])
         messages = payload_for(body)["messages"]
-        self.assertEqual(messages[0]["tool_calls"][0]["function"],call["function"])
+        self.assertEqual(messages[0]["tool_calls"][0]["function"]["name"], "functions__exec")
+        self.assertEqual(json.loads(messages[0]["tool_calls"][0]["function"]["arguments"]), {"code": "text(4)"})
         self.assertEqual(messages[1]["tool_call_id"],"one")
 
     def test_reject_unknown_call(self):
@@ -49,7 +51,6 @@ class AdapterTests(unittest.TestCase):
                 self.assertEqual([msg['role'] for msg in request.call_args.args[0]['messages']], ['system', 'user'])
 
     def test_apply_patch_schema_and_roundtrip(self):
-        import json
         body = dict(model='sample', input='fix', tools=[dict(type='custom', name='apply_patch')])
         patch_text = '*** Begin Patch\n*** Add File: sample.txt\n+hello\n*** End Patch'
         tool = payload_for(body)['tools'][0]['function']
@@ -64,6 +65,31 @@ class AdapterTests(unittest.TestCase):
         call['function']['arguments'] = '{"patch":"incomplete patch"}'
         with self.assertRaisesRegex(AbanResponseError, 'complete patch'):
             response_call(call, tool_map(body))
+
+    def test_code_mode_exec_preserves_template_literal(self):
+        body = dict(model='sample', input='run', tools=[dict(type='custom', name='exec')])
+        self.assertEqual(payload_for(body)['tools'][0]['function']['parameters']['required'], ['code'])
+        source = 'text(`page-${view}`)'
+        call = dict(id='x', function=dict(name='exec', arguments=json.dumps({'code': source})))
+        self.assertEqual(response_call(call, tool_map(body))['input'], source)
+        call['function']['arguments'] = json.dumps({'code': source, 'command': 'extra'})
+        with self.assertRaisesRegex(AbanResponseError, 'string field named code'):
+            response_call(call, tool_map(body))
+
+    def test_retry_uses_only_advertised_fallback(self):
+        tools = [dict(type='custom', name='exec'), dict(type='function', name='exec_command')]
+        body = dict(model='sample', input='run', tools=tools)
+        bad = dict(id='bad', function=dict(name='exec', arguments='{}'))
+        good = dict(id='good', function=dict(name='exec_command', arguments='{"command":"pwd"}'))
+        replies = [dict(choices=[dict(finish_reason='tool_calls', message=dict(tool_calls=[call]))])
+                   for call in (bad, good)]
+        offered = []
+        def provider(payload, _key):
+            offered.append([spec['function']['name'] for spec in payload['tools']])
+            return replies[len(offered)-1]
+        with patch('chat.request_chat', side_effect=provider):
+            self.assertEqual(chat(body, 'dummy'), replies[1])
+        self.assertEqual(offered, [['exec', 'exec_command'], ['exec_command']])
 
     def test_retry_length_without_forwarding_truncated_call(self):
         body = dict(model='sample', input='run', tools=[dict(type='function', name='test')])

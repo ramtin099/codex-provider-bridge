@@ -29,6 +29,18 @@ def tool_map(body):
 class AbanResponseError(ValueError):
     """A provider response the bridge cannot safely forward. Messages are safe to log."""
 
+    def __init__(self, message, rejected_custom_tool=None):
+        super().__init__(message)
+        self.rejected_custom_tool = rejected_custom_tool
+
+
+def custom_argument(namespace, name):
+    if name == 'apply_patch':
+        return 'patch'
+    if name == 'exec' and namespace in (None, 'functions'):
+        return 'code'
+    return 'input'
+
 
 def response_call(call, mapping):
     if not isinstance(call, dict) or not isinstance(call.get('id'), str) or not call['id']:
@@ -45,15 +57,16 @@ def response_call(call, mapping):
             raise AbanResponseError('unregistered tool name')
         match = matches[0]
     namespace, name, tool = match
+    custom_tool = (namespace, name) if tool['type'] == 'custom' else None
     arguments = fn.get('arguments')
     if not isinstance(arguments, str):
-        raise AbanResponseError('missing JSON tool arguments')
+        raise AbanResponseError('missing JSON tool arguments', custom_tool)
     try:
         params = json.loads(arguments)
     except ValueError:
-        raise AbanResponseError('invalid JSON tool arguments') from None
+        raise AbanResponseError('invalid JSON tool arguments', custom_tool) from None
     if not isinstance(params, dict):
-        raise AbanResponseError('tool arguments must be a JSON object')
+        raise AbanResponseError('tool arguments must be a JSON object', custom_tool)
     fields = dict(name=name, call_id=call['id'], status='completed')
     if namespace:
         fields['namespace'] = namespace
@@ -67,10 +80,12 @@ def response_call(call, mapping):
                     lines = patch.strip().splitlines()
                     if len(lines) >= 3 and lines[0] == '*** Begin Patch' and lines[-1] == '*** End Patch':
                         return dict(type='custom_tool_call', input=patch.strip(), **fields)
-            raise AbanResponseError('apply_patch requires a complete patch in one string field')
-        if params.keys() != {'input'} or not isinstance(params['input'], str):
-            raise AbanResponseError('custom tool requires one string field named input')
-        return dict(type='custom_tool_call', input=params['input'], **fields)
+            raise AbanResponseError('apply_patch requires a complete patch in one string field', custom_tool)
+        field = custom_argument(namespace, name)
+        for key in (field, 'input'):
+            if params.keys() == {key} and isinstance(params[key], str):
+                return dict(type='custom_tool_call', input=params[key], **fields)
+        raise AbanResponseError(f'custom tool arguments require one string field named {field}', custom_tool)
     return dict(type='function_call', arguments=arguments, **fields)
 
 
@@ -102,7 +117,7 @@ def payload_for(body):
         elif kind in ('custom_tool_call','function_call'):
             alias = aliases.get((item.get('namespace'),item['name']),item['name'])
             if kind == 'custom_tool_call':
-                field = 'patch' if item['name'] == 'apply_patch' else 'input'
+                field = custom_argument(item.get('namespace'), item['name'])
                 args = json.dumps({field: item['input']})
             else:
                 args = item['arguments']
@@ -124,7 +139,7 @@ def payload_for(body):
         description = tool.get('description','')
         params = tool.get('parameters', dict(type='object',properties={}))
         if tool['type']=='custom':
-            field = 'patch' if name == 'apply_patch' else 'input'
+            field = custom_argument(namespace, name)
             params = dict(type='object', properties={field: dict(type='string')},
                           required=[field], additionalProperties=False)
             description = f'Supply a JSON object with one string field named "{field}" containing the raw tool input. ' + description
@@ -191,6 +206,20 @@ def chat(body, key, trace=None, on_rejection=None):
                 f" The previous reply was unusable because of this adapter validation error: {error}. "
                 "Only generate the next small, necessary step. For tool calls, use the exact advertised "
                 "function name and a complete JSON object matching its schema.")
+            if error.rejected_custom_tool:
+                # Retry with a regular shell tool only if Codex supplied it for this request.
+                # Codex still applies its own workspace and approval rules to the new call.
+                shell_available = any(name in ('exec_command', 'shell_command')
+                                      and tool['type'] == 'function'
+                                      for _, name, tool in mapping.values())
+                if shell_available:
+                    mapping = {alias: entry for alias, entry in mapping.items()
+                               if entry[:2] != error.rejected_custom_tool}
+                    payload['tools'] = [spec for spec in payload['tools']
+                                        if spec['function']['name'] in mapping]
+                    payload['messages'][0]['content'] += (
+                        " The rejected custom tool is unavailable for this retry. If appropriate and "
+                        "authorized, use the advertised regular command tool for the next step.")
             continue
         if (attempt or not active or calls or reason!='stop' or len(text)>900
                 or '?' in text or '؟' in text or not PROGRESS.search(text)):
