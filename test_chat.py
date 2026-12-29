@@ -48,6 +48,23 @@ class AdapterTests(unittest.TestCase):
                 self.assertEqual(request.call_count, 2)
                 self.assertEqual([msg['role'] for msg in request.call_args.args[0]['messages']], ['system', 'user'])
 
+    def test_apply_patch_schema_and_roundtrip(self):
+        import json
+        body = dict(model='sample', input='fix', tools=[dict(type='custom', name='apply_patch')])
+        patch_text = '*** Begin Patch\n*** Add File: sample.txt\n+hello\n*** End Patch'
+        tool = payload_for(body)['tools'][0]['function']
+        self.assertEqual(tool['parameters']['required'], ['patch'])
+        for field in ('patch', 'input'):
+            call = dict(id='a', function=dict(name='apply_patch', arguments=json.dumps({field: patch_text})))
+            item = response_call(call, tool_map(body))
+            self.assertEqual(item['input'], patch_text)
+        body['input'] = [item]
+        self.assertEqual(json.loads(payload_for(body)['messages'][0]['tool_calls'][0]['function']['arguments']),
+                         {'patch': patch_text})
+        call['function']['arguments'] = '{"patch":"incomplete patch"}'
+        with self.assertRaisesRegex(AbanResponseError, 'complete patch'):
+            response_call(call, tool_map(body))
+
     def test_retry_length_without_forwarding_truncated_call(self):
         body = dict(model='sample', input='run', tools=[dict(type='function', name='test')])
         length = dict(choices=[dict(finish_reason='length', message=dict(content=''))])

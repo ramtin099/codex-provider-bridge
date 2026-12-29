@@ -58,6 +58,16 @@ def response_call(call, mapping):
     if namespace:
         fields['namespace'] = namespace
     if tool['type'] == 'custom':
+        if name == 'apply_patch':
+            if len(params) == 1:
+                # The API sometimes uses a different field for a patch. An intact
+                # patch envelope identifies the payload without guessing at commands.
+                patch = next(iter(params.values()))
+                if isinstance(patch, str):
+                    lines = patch.strip().splitlines()
+                    if len(lines) >= 3 and lines[0] == '*** Begin Patch' and lines[-1] == '*** End Patch':
+                        return dict(type='custom_tool_call', input=patch.strip(), **fields)
+            raise AbanResponseError('apply_patch requires a complete patch in one string field')
         if params.keys() != {'input'} or not isinstance(params['input'], str):
             raise AbanResponseError('custom tool requires one string field named input')
         return dict(type='custom_tool_call', input=params['input'], **fields)
@@ -91,7 +101,11 @@ def payload_for(body):
             messages.append(dict(role='system' if role=='developer' else role,content=content))
         elif kind in ('custom_tool_call','function_call'):
             alias = aliases.get((item.get('namespace'),item['name']),item['name'])
-            args = json.dumps(dict(input=item['input'])) if kind=='custom_tool_call' else item['arguments']
+            if kind == 'custom_tool_call':
+                field = 'patch' if item['name'] == 'apply_patch' else 'input'
+                args = json.dumps({field: item['input']})
+            else:
+                args = item['arguments']
             call = dict(type='function',id=item['call_id'],function=dict(name=alias,arguments=args))
             if not messages or messages[-1]['role'] != 'assistant':
                 messages.append(dict(role='assistant',content=None,tool_calls=[]))
@@ -110,9 +124,10 @@ def payload_for(body):
         description = tool.get('description','')
         params = tool.get('parameters', dict(type='object',properties={}))
         if tool['type']=='custom':
-            params = dict(type='object', properties=dict(input=dict(type='string')),
-                          required=['input'], additionalProperties=False)
-            description = 'Supply a JSON object with exactly one field, "input", containing the raw tool input as a string. ' + description
+            field = 'patch' if name == 'apply_patch' else 'input'
+            params = dict(type='object', properties={field: dict(type='string')},
+                          required=[field], additionalProperties=False)
+            description = f'Supply a JSON object with one string field named "{field}" containing the raw tool input. ' + description
         tools.append(dict(type='function',function=dict(name=alias,description=description,parameters=params)))
     if tools:
         payload['tools']=tools

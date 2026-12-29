@@ -95,12 +95,17 @@ class Handler(BaseHTTPRequestHandler):
                 item['id'] = ('ctc_' if item['type']=='custom_tool_call' else 'fc_') + secrets.token_hex(12)
                 calls.append(item)
         except AbanResponseError as e:
-            # A generated reply already had its chance to recover inside chat().
-            # A 5xx would prompt Codex to retry the same request again.
-            self.send_response(422)
-            self.send_header('Content-Type','application/json')
+            # Codex recognizes this Responses error code as terminal. A bare HTTP
+            # error can still cause it to regenerate the same request.
+            response = dict(id='resp_'+secrets.token_hex(12), object='response',
+                            status='failed', model=body['model'], output=[],
+                            error=dict(code='invalid_prompt', message=f'Aban reply rejected: {e}'))
+            event = dict(type='response.failed', sequence_number=0, response=response)
+            self.send_response(200)
+            self.send_header('Content-Type','text/event-stream')
+            self.send_header('Connection','close')
             self.end_headers()
-            self.wfile.write(json.dumps({'error':{'message':f'Aban reply rejected: {e}'}}).encode())
+            self.wfile.write(f'event: response.failed\ndata: {json.dumps(event)}\n\n'.encode())
             return
         except urllib.error.HTTPError as e:
             log.info('HTTP %d',e.code)

@@ -10,6 +10,10 @@
 
 Use your own Aban subscription with Codex Desktop or CLI. This unofficial Windows app adds **Aban AI** alongside your existing provider. No separate Python installation or administrator privileges needed.
 
+## v1.3.2
+
+Uses a dedicated `patch` argument for Codex's `apply_patch` and accepts a complete patch returned in a single string field. Unusable replies return a terminal Responses error so Codex can show the cause without starting another reconnect cycle.
+
 ## v1.3.1
 
 Validates Aban tool calls before sending them to Codex. The bridge can retry an invalid or truncated reply once when tool selection is automatic. This may use additional quota. If the second reply fails validation, Codex receives an actionable error. The bridge logs the validation reason without logging tool arguments or keys.

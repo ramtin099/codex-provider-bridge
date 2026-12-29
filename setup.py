@@ -144,7 +144,7 @@ def main():
     ctypes.windll.kernel32.FreeConsole()
     ctypes.windll.user32.SetProcessDPIAware()
     w=tk.Tk()
-    w.title('Aban for Codex  •  v1.3.1')
+    w.title('Aban for Codex  •  v1.3.2')
     w.resizable(False,False)
     f=ttk.Frame(w,padding=26)
     f.pack()
